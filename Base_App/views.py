@@ -1,3 +1,8 @@
+import logging
+
+from anymail.exceptions import AnymailError
+from django.core.exceptions import ValidationError
+from django.forms import ImageField
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse, JsonResponse
 from django.contrib import messages
@@ -11,6 +16,10 @@ from django.contrib.auth import logout
 from django.urls import reverse_lazy
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
+
+from Base_App.forms import BookingForm
+
+logger = logging.getLogger(__name__)
 
 class SignUpForm(UserCreationForm):
     class Meta:
@@ -50,7 +59,18 @@ def add_to_cart(request):
 
 def get_cart_items(request):
     if request.user.is_authenticated:
-        cart_items = Cart.objects.filter(user=request.user).select_related('item')
+        session_cart = request.session.get("cart")
+        if session_cart:
+            items = [
+                {
+                    **item,
+                    "total": item["quantity"] * item["price"],
+                }
+                for item in session_cart.values()
+            ]
+            return JsonResponse({"items": items})
+
+        cart_items = Cart.objects.filter(user=request.user).select_related("item")
         items = [
             {
                 'name': cart_item.item.Item_name,
@@ -110,44 +130,44 @@ def MenuView(request):
 
 
 def BookTableView(request):
-    # Pass the API key to the template
-    google_maps_api_key = settings.GOOGLE_MAPS_API_KEY
+    if request.method == "POST":
+        form = BookingForm(request.POST)
+        if form.is_valid():
+            booking = BookTable.objects.create(
+                Name=form.cleaned_data["user_name"],
+                Phone_number=form.cleaned_data["phone_number"],
+                Email=form.cleaned_data["user_email"],
+                Total_person=form.cleaned_data["total_person"],
+                Booking_date=form.cleaned_data["booking_data"],
+            )
 
-    if request.method == 'POST':
-        name = request.POST.get('user_name')
-        phone_number = request.POST.get('phone_number')
-        email = request.POST.get('user_email')
-        total_person = request.POST.get('total_person')
-        booking_data = request.POST.get('booking_data')
+            confirmation = "Booking request submitted successfully!"
+            if settings.EMAIL_BACKEND != "django.core.mail.backends.dummy.EmailBackend":
+                email_message = (
+                    f"Hello {booking.Name},\n\nYour booking has been successfully received.\n"
+                    f"Total persons: {booking.Total_person}\n"
+                    f"Booking date: {booking.Booking_date}\n\nThank you for choosing us!"
+                )
+                try:
+                    sent = send_mail(
+                        "Booking Confirmation",
+                        email_message,
+                        settings.DEFAULT_FROM_EMAIL,
+                        [booking.Email],
+                    )
+                except (AnymailError, OSError) as error:
+                    logger.warning("Booking email failed for booking %s (%s)", booking.pk, type(error).__name__)
+                else:
+                    if sent:
+                        confirmation += " Please check your confirmation email."
+            messages.success(request, confirmation)
+            return redirect("Feedback_Form")
 
-        # Validate the form data
-        if name != '' and len(phone_number) == 10 and email != '' and total_person != '0' and booking_data != '':
-            # Save the booking data to the database
-            data = BookTable(Name=name, Phone_number=phone_number,
-                             Email=email, Total_person=total_person,
-                             Booking_date=booking_data)
-            data.save()
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
 
-            # Send confirmation email
-            subject = 'Booking Confirmation'
-            message = f"Hello {name},\n\nYour booking has been successfully received.\n" \
-                      f"Booking details:\nTotal persons: {total_person}\n" \
-                      f"Booking date: {booking_data}\n\nThank you for choosing us!"
-            
-            from_email = settings.DEFAULT_FROM_EMAIL
-            recipient_list = [email]  # The email of the user
-
-            # Send the confirmation email
-            send_mail(subject, message, from_email, recipient_list)
-
-            # Add success message
-            messages.success(request, 'Booking request submitted successfully! Please check your confirmation email.')
-
-            # Redirect or render a feedback page with success message
-            return render(request, 'feedback.html', {'success': 'Booking request submitted successfully! Please check your confirmation email.'})
-
-    # Render the book_table.html template and pass the API key to it
-    return render(request, 'book_table.html', {'google_maps_api_key': google_maps_api_key})
+    return render(request, "book_table.html")
 
 
 def FeedbackView(request):
@@ -158,8 +178,14 @@ def FeedbackView(request):
         rating = request.POST.get('Rating')
         image = request.FILES.get('Selfie')  # 'Selfie' field from the form
 
-        # Print to check the values
-        print('-->', name, feedback, rating, image)
+        if image:
+            try:
+                if not settings.FEEDBACK_IMAGE_UPLOADS_ENABLED:
+                    raise ValidationError("Feedback image uploads are unavailable.")
+                image = ImageField().clean(image)
+            except ValidationError as error:
+                messages.error(request, error.messages[0])
+                return redirect("Feedback_Form")
 
         # Check if the name is provided
         if name != '':
@@ -176,7 +202,9 @@ def FeedbackView(request):
             messages.success(request, 'Feedback submitted successfully!')
 
             # Optionally, you can redirect or return a success message
-            return render(request, 'feedback.html', {'success': 'Feedback submitted successfully!'})
+            return redirect("Feedback_Form")
 
-    return render(request, 'feedback.html')
+    return render(request, "feedback.html", {
+        "feedback_image_uploads_enabled": settings.FEEDBACK_IMAGE_UPLOADS_ENABLED,
+    })
 

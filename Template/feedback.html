@@ -45,10 +45,12 @@
                   <option value="5">5</option>
                 </select>
               </div>
+              {% if feedback_image_uploads_enabled %}
               <div>
                 <label for="formFileLg" class="form-label">Upload Image:</label>
                 <input class="form-control form-control-lg" name="Selfie" id="formFileLg" type="file">
               </div>
+              {% endif %}
               <div class="btn_box">
                 <button type="submit">
                   Submit

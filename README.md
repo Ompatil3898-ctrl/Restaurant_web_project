@@ -108,7 +108,31 @@ Visit:
 * Order History
 * Search & Filtering
 * Real-time Cart Updates
-* Deployment (AWS / Render / Railway)
+
+---
+
+## Deploy on Render
+
+Connect this repository in the Render Dashboard and create a Blueprint from
+`render.yaml`. The Blueprint creates a free Python web service and PostgreSQL
+database in Singapore, generates the Django secret key, collects static files,
+and runs migrations. The free Render database expires after 30 days.
+
+The database starts empty. Create a Django superuser and add categories and menu
+items through `/admin/`. Menu image paths are relative to `static/` (for example,
+`images/f1.png`). You can run `python manage.py createsuperuser` locally against
+the hosted database using its external connection URL if you enable access for
+your IP. Keep credentials out of Git and remove temporary access afterward.
+
+Set these optional web service environment variables to enable integrations:
+
+| Feature | Variables |
+| --- | --- |
+| Booking confirmation emails | `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` from a verified Resend sender |
+| Feedback image uploads | `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`. For an S3-compatible provider, also set `AWS_S3_ENDPOINT_URL`. |
+| Google Maps | `GOOGLE_MAPS_API_KEY` restricted to your site's origin |
+
+Without these settings, the hosted app still accepts bookings and text feedback.
 
 ---
 
